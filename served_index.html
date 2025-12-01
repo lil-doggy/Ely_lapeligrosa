@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Análisis de Plantaciones - UPC</title>
+    <!-- Favicon: use an inline SVG data URL to avoid 404s if static file is missing -->
+    <link rel="icon" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect width='16' height='16' fill='%23006400'/></svg>" type="image/svg+xml" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.27.0/cytoscape.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --verde: #006400;
+            --verde-m: #228B22;
+            --rojo: #C1272D;
+            --blanco: #FFF;
+            --gris: #2C3E50;
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: #F5F5F5; color: #2C3E50; }
+
+        /* LOGIN */
+        .login-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: linear-gradient(135deg, var(--verde) 0%, var(--verde-m) 100%);
+        }
+        .login-box {
+            background: white;
+            padding: 50px;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            width: 350px;
+            text-align: center;
+        }
+        .login-box h1 {
+            color: var(--verde);
+            margin-bottom: 30px;
+            font-size: 24px;
+        }
+        .login-box input {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        .login-box button {
+            width: 100%;
+            padding: 12px;
+            margin: 20px 0;
+            background: var(--verde);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .login-box button:hover { background: var(--verde-m); }
+        .login-error { color: red; margin: 10px 0; font-size: 12px; }
+
+        /* APP */
+        .app-container { display: none; }
+        .app-container.active { display: flex; flex-direction: column; min-height: 100vh; }
+
+        /* HEADER */
+        header {
+            background: linear-gradient(135deg, var(--verde) 0%, var(--verde-m) 100%);
+            color: white;
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        header h1 { font-size: 20px; }
+        .logout-btn {
+            background: var(--rojo);
+            padding: 8px 15px;
+            border: none;
+            color: white;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        /* TABS */
+        .tab-container {
+            display: flex;
+            background: white;
+            border-bottom: 2px solid var(--verde-m);
+            padding: 0 30px;
+        }
+        .tab-button {
+            background: none;
+            border: none;
+            padding: 15px 20px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #2C3E50;
+            border-bottom: 3px solid transparent;
+            font-weight: 500;
+        }
+        .tab-button.active {
+            color: var(--rojo);
+            border-bottom-color: var(--rojo);
+            background: rgba(193,39,45,0.05);
+        }
+
+        /* CONTENIDO */
+        .tab-content { display: none; padding: 30px; flex: 1; }
+        .tab-content.active { display: block; }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .stat-card {
+            background: white;
+            padding: 18px 20px;
+            border-radius: 12px;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+            border-left: 6px solid var(--verde-m);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-align: left;
+        }
+        .stat-number { font-size: 28px; font-weight: bold; color: var(--verde); }
+        .stat-label { font-size: 12px; color: #2C3E50; margin-top: 5px; }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 28px;
+            margin-top: 18px;
+            align-items: stretch;
+        }
+        .chart-container {
+            background: white;
+            padding: 18px 22px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.06);
+            height: 420px;
+            display: flex;
+            flex-direction: column;
+        }
+        .chart-container h3 { margin: 0 0 12px 0; font-size: 18px; font-weight: 700; }
+        .chart-container canvas { flex: 1 1 auto; width: 100% !important; height: calc(100% - 40px) !important; }
+
+        #cy {
+            width: 100%;
+            height: 600px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .filter-section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .filter-section select, .filter-section input {
+            padding: 10px;
+            margin: 10px 5px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .filter-btn {
+            background: var(--verde);
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .info-section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            border-left: 5px solid var(--rojo);
+        }
+
+        /* Result cards for BFS / searches */
+        .result-cards { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+        .result-card { background: #fff; padding: 16px; border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,0.12); border-left: 8px solid var(--verde); border: 1px solid rgba(0,0,0,0.04); min-width: 300px; flex: 1 1 420px; transition: transform .12s ease, box-shadow .12s ease; }
+        .result-card:hover { transform: translateY(-6px); box-shadow: 0 20px 40px rgba(0,0,0,0.15); }
+        .result-card h4 { margin: 0 0 8px 0; color: var(--verde); font-size: 16px; font-weight: 700; }
+        .result-muted { background: #fbfbfc; padding: 14px; border-radius: 10px; border-left: 8px solid rgba(0,0,0,0.06); border: 1px solid rgba(0,0,0,0.04); min-width: 300px; flex: 1 1 420px; }
+        .result-list { max-height: 240px; overflow:auto; padding:10px; border-radius:8px; background:#fff; border:1px solid #f3f3f3; font-size:13px; }
+        .result-list small { color:#666; }
+        .nodes-list { background: linear-gradient(#f6fff6,#ffffff); border-color: #d6f0d6; }
+        .edges-list { background: linear-gradient(#f3f8ff,#ffffff); border-color: #d6e9ff; }
+        .result-muted h4 { color:#2C3E50; font-size:15px; margin-bottom:8px; }
+        .result-summary { font-size:13px; color:#333; margin-bottom:10px; }
+        .plantaciones-title { color: var(--verde); font-size: 20px; font-weight: 800; margin-bottom: 10px; }
+
+        /* Info section: image gallery */
+        .info-gallery { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin-top:12px; }
+        .info-item { background: white; border-radius: 10px; padding: 10px; box-shadow: 0 10px 40px rgba(0,0,0,0.12); text-align: center; border: 1px solid rgba(0,0,0,0.06); position:relative; overflow:hidden; }
+        .info-item img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 6px; display:block; margin: 0 auto; transition: transform .28s ease, filter .28s ease; box-shadow: 0 6px 18px rgba(0,0,0,0.08); }
+        .info-item.featured { grid-row: span 2; grid-column: span 2; }
+        .info-item.featured img { aspect-ratio: 1 / 1; }
+        .info-item .badge { position:absolute; left:12px; top:12px; background: var(--verde-m); color: #fff; padding:6px 10px; border-radius:6px; font-size:13px; font-weight:700; box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
+        .info-item .badge.small { padding:4px 8px; font-size:12px; }
+        .info-caption { margin-top: 10px; font-weight: 700; color: var(--gris); font-size: 14px; }
+        .info-sub { font-size: 13px; color: #666; margin-top:6px; }
+        .info-item:hover img { transform: scale(1.06) translateY(-4px); filter: saturate(1.08); }
+        .info-item:focus { outline: none; box-shadow: 0 18px 48px rgba(0,0,0,0.16); transform: translateY(-4px); }
+        .zoom-overlay { position: absolute; right: 10px; top: 10px; background: rgba(0,0,0,0.55); color: #fff; padding: 6px 8px; border-radius: 6px; font-size: 13px; display: inline-flex; gap:8px; align-items:center; cursor: pointer; }
+        .zoom-overlay svg { width: 14px; height: 14px; display:block; }
+
+        /* Lightbox (modal) */
+        .lightbox { display:none; position:fixed; inset:0; background: rgba(0,0,0,0.75); z-index:1200; align-items:center; justify-content:center; padding:24px; }
+        .lightbox.open { display:flex; }
+        .lightbox-content { max-width:1100px; width:100%; background: #fff; border-radius:8px; overflow:hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.4); }
+        .lightbox-img { width:100%; height:70vh; object-fit:contain; background:#f8f8f8; display:block; }
+        .lightbox-footer { padding:12px 16px; display:flex; justify-content:space-between; align-items:center; }
+        .lightbox-caption { color:#333; font-weight:700; }
+        .lightbox-close { background:transparent; border:none; font-size:18px; cursor:pointer; color:#666; }
+        .info-section h3 { color: var(--verde); margin-bottom: 10px; }
+        .info-section p { margin: 5px 0; line-height: 1.6; }
+        .info-section ul { margin-left: 20px; }
+        .info-section li { margin: 5px 0; }
+
+        footer {
+            background: var(--verde);
+            color: white;
+            text-align: center;
+            padding: 15px;
+            font-size: 12px;
+        }
+
+        @media (max-width: 1024px) {
+            .charts-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 768px) {
+            .stats-grid { grid-template-columns: 1fr; }
+            header { flex-direction: column; }
+        }
+
+        /* Estilos para algoritmos avanzados */
+        .algoritmo-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .algoritmo-result {
+            background: #f9f9f9;
+            padding: 12px;
+            border-left: 4px solid var(--verde);
+            border-radius: 4px;
+            margin-top: 12px;
+            font-size: 13px;
+        }
+        .algoritmo-result-item {
+            padding: 8px 0;
+            line-height: 1.5;
+        }
+        .algoritmo-result-item strong {
+            color: var(--verde);
+        }
+        .ruta-path {
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #2c3e50;
+            word-break: break-all;
+        }
+        .mst-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-top: 10px;
+        }
+        .mst-stat {
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        .mst-stat-value {
+            font-size: 18px;
+            font-weight: bold;
+            color: var(--verde);
+        }
+        .mst-stat-label {
+            font-size: 11px;
+            color: #666;
+            margin-top: 4px;
+        }
+        
+
+        /* Overlay spinner for long-running operations */
+        #overlay { display:none; position:fixed; inset:0; background: rgba(0,0,0,0.45); z-index:2000; align-items:center; justify-content:center; }
+        #overlay .spinner { width:64px; height:64px; border:6px solid #f3f3f3; border-top-color: #006400; border-radius:50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <!-- LOGIN -->
+    <div id="loginContainer" class="login-container">
+        <div class="login-box">
+            <h1>🌳 SISTEMA DE ANÁLISIS</h1>
+            <h2 style="font-size: 16px; color: var(--verde-m); margin-bottom: 20px;">Plantaciones Forestales</h2>
+            <input type="text" id="username" placeholder="Usuario" value="usuario">
+            <input type="password" id="password" placeholder="Contraseña" value="1234">
+            <button type="button" onclick="login()">Acceder</button>
+            <div id="loginError" class="login-error"></div>
+            <p style="font-size: 12px; color: #666; margin-top: 15px;">Credenciales: usuario / 1234</p>
+        </div>
+    </div>
+
+    <!-- APP -->
+    <div id="appContainer" class="app-container">
+        <!-- HEADER -->
+        <header>
+            <h1> Análisis de Plantaciones Forestales - UPC</h1>
+            <button type="button" class="logout-btn" onclick="logout()">Cerrar Sesión</button>
+        </header>
+
+        <!-- TABS -->
+            <div class="tab-container">
+            <button class="tab-button active" data-target="dashboard" onclick="mostrarTab('dashboard')">📊 Dashboard</button>
+            <button class="tab-button" data-target="analisis" onclick="mostrarTab('analisis')">🔍 Análisis</button>
+            <button class="tab-button" data-target="grafo" onclick="mostrarTab('grafo')">🕸️ Grafo</button>
+            <button class="tab-button" data-target="algoritmos" onclick="mostrarTab('algoritmos')">⚡ Algoritmos Avanzados</button>
+            <button class="tab-button" data-target="info" onclick="mostrarTab('info')">ℹ️ Información</button>
+        </div>
+
+        <!-- DASHBOARD -->
+        <div id="dashboard" class="tab-content active">
+            <h2 style="margin-bottom: 20px; color: var(--verde);">Dashboard de Plantaciones</h2>
+            <div id="statsGrid" class="stats-grid">
+                <div class="stat-card">
+                    <div style="font-size: 24px;">🌱</div>
+                    <div class="stat-number">1,853</div>
+                    <div class="stat-label">Total de Plantaciones</div>
+                </div>
+                <div class="stat-card">
+                    <div style="font-size: 24px;">📍</div>
+                    <div class="stat-number">255</div>
+                    <div class="stat-label">Total de Distritos</div>
+                </div>
+                <div class="stat-card">
+                    <div style="font-size: 24px;">👤</div>
+                    <div class="stat-number">900</div>
+                    <div class="stat-label">Titulares</div>
+                </div>
+                <div class="stat-card">
+                    <div style="font-size: 24px;">🌿</div>
+                    <div class="stat-number">211</div>
+                    <div class="stat-label">Especies</div>
+                </div>
+            </div>
+            <div class="charts-grid">
+                <div class="chart-container">
+                    <h3 style="margin-bottom: 15px; color: var(--verde);">Top 10 Especies</h3>
+                    <canvas id="chartEspecies"></canvas>
+                    <div id="tableEspecies" style="margin-top:12px; overflow:auto; max-height:120px; font-size:13px;"></div>
+                </div>
+                <div class="chart-container">
+                    <h3 style="margin-bottom: 15px; color: var(--verde);">Top 10 Departamentos</h3>
+                    <canvas id="chartDepartamentos"></canvas>
+                    <div id="tableDepartamentos" style="margin-top:12px; overflow:auto; max-height:120px; font-size:13px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ANÁLISIS -->
+        <div id="analisis" class="tab-content">
+            <h2 style="margin-bottom: 20px; color: var(--verde);">Ejecutar Algoritmos sobre el Grafo</h2>
+            <div class="filter-section">
+                <label for="speciesSearch" style="font-weight:700">Buscar especie:</label>
+                <div style="display:flex; gap:8px; margin-top:8px; align-items:center;">
+                    <input id="speciesSearch" type="text" placeholder="Ej. Pinus" style="flex:1;padding:8px;border:1px solid #ddd;border-radius:4px;">
+                    <button id="btnSearchSpecies" type="button" class="filter-btn">Buscar</button>
+                </div>
+                <div id="speciesMatches" style="margin-top:12px; color:#222"></div>
+                <div style="margin-top:12px; display:flex; gap:8px; align-items:center;">
+                    <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="chkGenerateHighlight"> Generar grafo resaltado</label>
+                    <button id="btnExecuteBFS" type="button" class="filter-btn">Ejecutar</button>
+                </div>
+                <div id="bfsResult" style="margin-top:12px;color:#333"></div>
+            </div>
+            <div class="filter-section">
+                <label for="tipo">Tipo de Análisis:</label>
+                <select id="tipo">
+                    <option value="bfs">BFS (Anchura)</option>
+                    <option value="dfs">DFS (Profundidad)</option>
+                    <option value="dijkstra">Dijkstra (Ruta más corta)</option>
+                </select>
+
+                <label for="especie">Especie:</label>
+                <input id="especie" placeholder="Ej: Eucalyptus" />
+
+                <label for="departamento">Departamento (opcional):</label>
+                <input id="departamento" placeholder="Ej: Lima" />
+
+                <label for="startNode">Nodo inicio:</label>
+                <input id="startNode" placeholder="ID nodo inicio" />
+
+                <label for="targetNode">Nodo destino:</label>
+                <input id="targetNode" placeholder="ID nodo destino" />
+
+                <label for="limit">Límite de nodos:</label>
+                <input id="limit" type="number" min="1" placeholder="100" />
+
+                <button type="button" class="filter-btn" onclick="ejecutarAnalisis()">Ejecutar</button>
+            </div>
+            <div id="analisisResult" class="info-section" style="display:none; margin-top: 20px;"></div>
+        </div>
+
+        <!-- GRAFO -->
+        <div id="grafo" class="tab-content">
+            <h2 style="margin-bottom: 20px; color: var(--verde);">Exploración del Grafo</h2>
+            <div class="info-section">
+                <h3>Búsqueda de Nodos</h3>
+                <p>Aquí puedes buscar y explorar los nodos del grafo de plantaciones.</p>
+                <label>Buscar nodo por ID:</label>
+                <input id="buscarNodo" placeholder="ID nodo" />
+                <button type="button" class="filter-btn" onclick="buscarNodo()">Buscar</button>
+                <div id="searchSuggestions" style="position:relative;margin-top:6px"></div>
+                <div id="searchResultsTable" style="margin-top:12px"></div>
+            </div>
+            <div class="info-section">
+                <h3>Detalles de Nodo</h3>
+                <div id="nodeDetails">Selecciona un nodo en el grafo para ver detalles</div>
+            </div>
+            <!-- Contenedor para Cytoscape (necesario para la inicialización en app.js) -->
+            <div id="cy" style="width:100%; height:520px; margin-top:12px; border:1px solid #eee; border-radius:8px; background:#fff"></div>
+        </div>
+
+            <!-- ALGORITMOS (placeholder) -->
+            <div id="algoritmos" class="tab-content">
+                <h2 style="margin-bottom: 20px; color: var(--verde);">Algoritmos</h2>
+                <div class="info-section">
+                    <p>Opciones de ejecución de algoritmos (BFS, Dijkstra, Kruskal) disponibles en el panel de Análisis. Esta pestaña sirve como espacio de documentación rápida.</p>
+                </div>
+            </div>
+
+            <!-- INFO -->
+        <div id="info" class="tab-content">
+            <h2 style="margin-bottom: 20px; color: var(--verde);">Acerca del proyecto</h2>
+            <div class="info-section">
+             <h3>📋 Descripción del Problema</h3>
+             <p>La gestión de plantaciones forestales en el Perú requiere análisis de relaciones complejas entre plantaciones, titulares, especies y ubicaciones. Este proyecto utiliza grafos para modelar y analizar estas relaciones.</p>
+            </div>
+            <div class="info-section">
+             <h3>📊 Dataset</h3>
+                         <p><strong>Origen:</strong> Plataforma Nacional de Datos Abiertos del Perú (SERFOR 2021)</p>
+                         <p><strong>Plantaciones:</strong> 1,853</p>
+                         <p><strong>Distritos:</strong> 255</p>
+            </div>
+            <div class="info-section">
+              <h3>🎯 Propuesta</h3>
+              <p>Construir un modelo de grafo para analizar relaciones entre plantaciones, aplicando algoritmos como BFS, DFS, Dijkstra y Union-Find.</p>
+            </div>
+
+                        <div class="info-section">
+                            <h3>🔍 Guía de Algoritmos</h3>
+                            <ul>
+                                <li><strong>Escoge Búsqueda BFS:</strong> si deseas ver todas las plantaciones de una especie y a través del grafo ver con qué distritos conectan.</li>
+                                <li><strong>Escoge Dijkstra:</strong> para simular una ruta óptima de visita o supervisión de plantaciones desde un distrito a otro.</li>
+                                <li><strong>Escoge MST con Kruskal:</strong> si deseas ver la conectividad óptima entre todas las locaciones de las plantaciones o si deseas armar una ruta de supervisión completa a todas las plantaciones en todas las localidades.</li>
+                            </ul>
+                        </div>
+
+            <div class="info-section">
+                <h3>🖼️ Imágenes del proyecto</h3>
+                <p class="info-sub">Visualizaciones y diagramas relevantes.</p>
+                <div class="info-gallery">
+
+                    <div class="info-item" role="button" tabindex="0" data-src="/static/img/tree_data.png" data-caption="tree data analysis icon circular" onclick="openLightboxFromElement(this)" onkeypress="if(event.key==='Enter') openLightboxFromElement(this)">
+                        <img src="/static/img/tree_data.png">
+                        <div class="zoom-overlay" aria-hidden="true">🔍 Ver</div>
+                    </div>
+
+                    <div class="info-item" role="button" tabindex="0" data-src="/static/img/graph_iconic.png" data-caption="graph theory icon round" onclick="openLightboxFromElement(this)" onkeypress="if(event.key==='Enter') openLightboxFromElement(this)">
+                        <img src="/static/img/graph_iconic.png">
+                        <div class="zoom-overlay" aria-hidden="true">🔍 Ver</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer>
+            &copy; 2025 - Trabajo Complejidad Algoritmica- UPC
+        </footer>
+    </div>
+
+    <!-- main behavior and graph logic moved to static/js/app.js to avoid duplicate definitions -->
+    <!-- Lightbox modal (ensure functions available before app.js) -->
+    <div id="lightbox" class="lightbox" role="dialog" aria-hidden="true" aria-labelledby="lightboxCaption">
+        <div class="lightbox-content">
+            <img id="lightboxImg" class="lightbox-img" src="" alt="Ampliación">
+            <div class="lightbox-footer">
+                <div id="lightboxCaption" class="lightbox-caption"></div>
+                <div>
+                    <button class="lightbox-close" aria-label="Cerrar" onclick="closeLightbox()">✕</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function openLightbox(src, caption) {
+            const modal = document.getElementById('lightbox');
+            const img = document.getElementById('lightboxImg');
+            const cap = document.getElementById('lightboxCaption');
+            img.src = src;
+            img.alt = caption || '';
+            cap.innerText = caption || '';
+            modal.classList.add('open');
+            modal.setAttribute('aria-hidden', 'false');
+            document.addEventListener('keydown', _kbClose);
+        }
+
+        function openLightboxFromElement(el) {
+            // element may be the container or a child; find nearest .info-item
+            let container = el;
+            if (!container.classList || !container.classList.contains('info-item')) {
+                container = el.closest && el.closest('.info-item');
+            }
+            if (!container) return;
+            const src = container.getAttribute('data-src') || (container.querySelector('img') && container.querySelector('img').src);
+            const caption = container.getAttribute('data-caption') || '';
+            if (src) openLightbox(src, caption);
+        }
+
+        function closeLightbox() {
+            const modal = document.getElementById('lightbox');
+            modal.classList.remove('open');
+            modal.setAttribute('aria-hidden', 'true');
+            document.removeEventListener('keydown', _kbClose);
+            const img = document.getElementById('lightboxImg');
+            setTimeout(() => { img.src = ''; img.alt = ''; }, 200);
+        }
+
+        function _kbClose(e) { if (e.key === 'Escape') closeLightbox(); }
+
+        // close when clicking backdrop
+        document.addEventListener('click', function (ev) {
+            const modal = document.getElementById('lightbox');
+            if (!modal || !modal.classList.contains('open')) return;
+            if (ev.target === modal) closeLightbox();
+        });
+    </script>
+
+    <!-- Overlay displayed while server generates heavy graph files -->
+    <div id="overlay" role="status" aria-hidden="true">
+        <div class="spinner" aria-hidden="true"></div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
